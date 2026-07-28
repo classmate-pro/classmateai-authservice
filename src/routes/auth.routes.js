@@ -3,6 +3,8 @@ const router = express.Router();
 const {
   register,
   login,
+  adminLogin,
+  verifyOtp,
   googleLogin,
   logout,
   refresh,
@@ -19,6 +21,8 @@ const {
 // Public endpoints
 router.post('/register', validateRegister, register);
 router.post('/login', validateLogin, login);
+router.post('/admin/login', validateLogin, adminLogin);
+router.post('/verify-otp', verifyOtp);
 router.post('/google', validateGoogle, googleLogin);
 router.post('/refresh', refresh);
 

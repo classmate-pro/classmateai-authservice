@@ -28,4 +28,15 @@ const protect = async (req, res, next) => {
   }
 };
 
-module.exports = { protect };
+/**
+ * Restrict a route to specific roles (e.g. 'super_admin').
+ * Must be used after `protect` so req.user is already populated.
+ */
+const restrictTo = (...roles) => (req, res, next) => {
+  if (!req.user || !roles.includes(req.user.role)) {
+    return res.status(403).json({ message: 'You do not have permission to perform this action' });
+  }
+  next();
+};
+
+module.exports = { protect, restrictTo };

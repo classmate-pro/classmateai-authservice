@@ -48,16 +48,74 @@ const register = async (req, res, next) => {
 /**
  * Handle user manual login
  */
+/**
+ * Handle user manual login
+ */
 const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    const { user, accessToken, refreshToken } = await authService.login({ email, password });
+    const result = await authService.login({ email, password });
+
+    if (result.otpRequired) {
+      return res.status(200).json({
+        success: true,
+        otpRequired: true,
+        email: result.email,
+        message: result.message,
+      });
+    }
+
+    setRefreshTokenCookie(res, result.refreshToken);
+
+    res.status(200).json({
+      success: true,
+      message: 'User logged in successfully',
+      user: result.user,
+      accessToken: result.accessToken,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Handle super-admin login (role-restricted). Same OTP flow as `login`,
+ * completed via the shared /verify-otp endpoint.
+ */
+const adminLogin = async (req, res, next) => {
+  try {
+    const { email, password } = req.body;
+    const result = await authService.adminLogin({ email, password });
+
+    res.status(200).json({
+      success: true,
+      otpRequired: true,
+      email: result.email,
+      message: result.message,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Handle OTP verification to complete manual login
+ */
+const verifyOtp = async (req, res, next) => {
+  try {
+    const { email, otpCode } = req.body;
+    
+    if (!email || !otpCode) {
+      return res.status(400).json({ message: 'Email and verification code are required' });
+    }
+
+    const { user, accessToken, refreshToken } = await authService.verifyOtp({ email, otpCode });
 
     setRefreshTokenCookie(res, refreshToken);
 
     res.status(200).json({
       success: true,
-      message: 'User logged in successfully',
+      message: 'OTP verified successfully. User logged in.',
       user,
       accessToken,
     });
@@ -65,6 +123,7 @@ const login = async (req, res, next) => {
     next(error);
   }
 };
+
 
 /**
  * Handle Google authentication (Register/Login)
@@ -148,6 +207,8 @@ const getMe = async (req, res, next) => {
 module.exports = {
   register,
   login,
+  adminLogin,
+  verifyOtp,
   googleLogin,
   logout,
   refresh,

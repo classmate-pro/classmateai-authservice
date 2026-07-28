@@ -1,4 +1,7 @@
+const bcrypt = require('bcryptjs');
 const db = require('../config/db');
+
+const VALID_ROLES = ['user', 'educator', 'super_admin'];
 
 /**
  * Sanitizes a user object to remove sensitive fields like password_hash.
@@ -106,11 +109,169 @@ const updateLastLogin = async (userId) => {
   await db.query(query, [userId]);
 };
 
+/**
+ * Update the user's OTP code and expiry.
+ */
+const updateOtp = async (userId, otpCode, expiresAt) => {
+  const query = `
+    UPDATE users
+    SET otp_code = $1,
+        otp_expires_at = $2
+    WHERE id = $3
+  `;
+  await db.query(query, [otpCode, expiresAt, userId]);
+};
+
+/**
+ * Clear the user's OTP code and expiry.
+ */
+const clearOtp = async (userId) => {
+  const query = `
+    UPDATE users
+    SET otp_code = NULL,
+        otp_expires_at = NULL
+    WHERE id = $1
+  `;
+  await db.query(query, [userId]);
+};
+
+/**
+ * List users for the admin dashboard, optionally filtered by a name/email search term.
+ */
+const findAllUsers = async ({ search = '', limit = 20, offset = 0 }) => {
+  const query = `
+    SELECT id, full_name, email, role, provider, is_active, is_email_verified, last_login_at, created_at
+    FROM users
+    WHERE ($1 = '' OR full_name ILIKE '%' || $1 || '%' OR email ILIKE '%' || $1 || '%')
+    ORDER BY created_at DESC
+    LIMIT $2 OFFSET $3
+  `;
+  const result = await db.query(query, [search, limit, offset]);
+  return result.rows;
+};
+
+/**
+ * Count users matching the same search filter as findAllUsers (for pagination).
+ */
+const countUsers = async (search = '') => {
+  const query = `
+    SELECT COUNT(*)::int AS count
+    FROM users
+    WHERE ($1 = '' OR full_name ILIKE '%' || $1 || '%' OR email ILIKE '%' || $1 || '%')
+  `;
+  const result = await db.query(query, [search]);
+  return result.rows[0].count;
+};
+
+/**
+ * Aggregate counts for the admin dashboard's stat cards.
+ */
+const getUserStats = async () => {
+  const query = `
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE is_active)::int AS active,
+      COUNT(*) FILTER (WHERE NOT is_active)::int AS inactive,
+      COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS "newLast7Days",
+      COUNT(*) FILTER (WHERE role = 'user')::int AS "roleUser",
+      COUNT(*) FILTER (WHERE role = 'educator')::int AS "roleEducator",
+      COUNT(*) FILTER (WHERE role = 'super_admin')::int AS "roleSuperAdmin"
+    FROM users
+  `;
+  const result = await db.query(query);
+  const row = result.rows[0];
+  return {
+    total: row.total,
+    active: row.active,
+    inactive: row.inactive,
+    newLast7Days: row.newLast7Days,
+    byRole: {
+      user: row.roleUser,
+      educator: row.roleEducator,
+      super_admin: row.roleSuperAdmin,
+    },
+  };
+};
+
+/**
+ * Update a user's role and/or active status (admin-only operation).
+ */
+const updateUser = async (id, { role, isActive } = {}) => {
+  const fields = [];
+  const values = [];
+  let i = 1;
+
+  if (role !== undefined) {
+    fields.push(`role = $${i++}`);
+    values.push(role);
+  }
+  if (isActive !== undefined) {
+    fields.push(`is_active = $${i++}`);
+    values.push(isActive);
+  }
+
+  if (fields.length === 0) {
+    return findById(id);
+  }
+
+  fields.push('updated_at = CURRENT_TIMESTAMP');
+  values.push(id);
+
+  const query = `UPDATE users SET ${fields.join(', ')} WHERE id = $${i} RETURNING *`;
+  const result = await db.query(query, values);
+  return result.rows[0] ? sanitizeUser(result.rows[0]) : null;
+};
+
+/**
+ * Bootstrap the designated super admin account from env vars on server startup.
+ * Creates the account if it doesn't exist yet; promotes it to super_admin if it
+ * already exists under a different role. No-op if the env vars aren't set.
+ */
+const ensureSuperAdmin = async () => {
+  const email = process.env.SUPER_ADMIN_EMAIL;
+  const password = process.env.SUPER_ADMIN_PASSWORD;
+  const name = process.env.SUPER_ADMIN_NAME || 'Super Admin';
+
+  if (!email || !password) {
+    console.log('SUPER_ADMIN_EMAIL/SUPER_ADMIN_PASSWORD not set — skipping super admin bootstrap.');
+    return;
+  }
+
+  const existing = await findByEmailWithPassword(email);
+  if (existing) {
+    if (existing.role !== 'super_admin') {
+      await db.query('UPDATE users SET role = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', ['super_admin', existing.id]);
+      console.log(`Promoted existing user ${email} to super_admin.`);
+    }
+    return;
+  }
+
+  const salt = await bcrypt.genSalt(10);
+  const passwordHash = await bcrypt.hash(password, salt);
+
+  await db.query(
+    `INSERT INTO users (full_name, email, password_hash, role, provider, is_email_verified, is_active)
+     VALUES ($1, $2, $3, 'super_admin', 'local', true, true)`,
+    [name, email, passwordHash]
+  );
+  console.log(`Super admin account created for ${email}.`);
+};
+
 module.exports = {
+  VALID_ROLES,
   findById,
   findByEmailWithPassword,
   createUserLocal,
   createOrLinkGoogleUser,
   updateLastLogin,
+  updateOtp,
+  clearOtp,
   sanitizeUser,
+  findAllUsers,
+  countUsers,
+  getUserStats,
+  updateUser,
+  ensureSuperAdmin,
 };
+
+

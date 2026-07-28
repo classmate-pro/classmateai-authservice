@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const { OAuth2Client } = require('google-auth-library');
 const userService = require('./user.service');
 const { generateAccessToken, generateRefreshToken, verifyRefreshToken } = require('../utils/jwt');
+const { sendWelcomeEmail, sendOtpEmail } = require('./email.service');
 
 // Initialize Google OAuth2 Client
 const googleClient = new OAuth2Client(
@@ -30,6 +31,11 @@ const register = async ({ name, email, password }) => {
   const user = await userService.createUserLocal({ name, email, passwordHash });
   await userService.updateLastLogin(user.id);
 
+  // Send a professional congratulations/welcome email asynchronously
+  sendWelcomeEmail(email, name).catch(err => {
+    console.error('Failed to send welcome email in background:', err.message);
+  });
+
   // Generate tokens
   const accessToken = generateAccessToken(user);
   const refreshToken = generateRefreshToken(user);
@@ -38,7 +44,7 @@ const register = async ({ name, email, password }) => {
 };
 
 /**
- * Login a user manually with email and password
+ * Initiate manual login by verifying credentials and sending a 6-digit OTP
  */
 const login = async ({ email, password }) => {
   // Find user
@@ -63,6 +69,104 @@ const login = async ({ email, password }) => {
     error.statusCode = 401;
     throw error;
   }
+
+  // Generate 6-digit OTP
+  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes from now
+
+  // Save OTP in DB
+  await userService.updateOtp(user.id, otpCode, expiresAt);
+
+  // Send OTP email
+  await sendOtpEmail(email, otpCode);
+
+  return {
+    otpRequired: true,
+    email: user.email,
+    userId: user.id,
+    message: 'Verification code has been sent to your email.'
+  };
+};
+
+/**
+ * Initiate super-admin login: same email/password + OTP flow as `login`,
+ * but rejects any account that isn't role === 'super_admin' up front.
+ */
+const adminLogin = async ({ email, password }) => {
+  const user = await userService.findByEmailWithPassword(email);
+  if (!user || user.role !== 'super_admin') {
+    const error = new Error('Invalid email or password');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  if (!user.is_active) {
+    const error = new Error('This account has been disabled');
+    error.statusCode = 403;
+    throw error;
+  }
+
+  if (!user.password_hash) {
+    const error = new Error('This account has no password set');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const isMatch = await bcrypt.compare(password, user.password_hash);
+  if (!isMatch) {
+    const error = new Error('Invalid email or password');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  // Generate 6-digit OTP (same table + email flow used by `verifyOtp`)
+  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes from now
+
+  await userService.updateOtp(user.id, otpCode, expiresAt);
+  await sendOtpEmail(email, otpCode);
+
+  return {
+    otpRequired: true,
+    email: user.email,
+    userId: user.id,
+    message: 'Verification code has been sent to your email.'
+  };
+};
+
+/**
+ * Verify OTP and return tokens
+ */
+const verifyOtp = async ({ email, otpCode }) => {
+  const user = await userService.findByEmailWithPassword(email);
+  if (!user) {
+    const error = new Error('User not found');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (!user.otp_code || !user.otp_expires_at) {
+    const error = new Error('No verification code has been requested');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Check expiration
+  if (new Date() > new Date(user.otp_expires_at)) {
+    const error = new Error('Verification code has expired');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Compare OTP
+  if (user.otp_code !== otpCode) {
+    const error = new Error('Invalid verification code');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Clear OTP from DB
+  await userService.clearOtp(user.id);
 
   // Update last login
   await userService.updateLastLogin(user.id);
@@ -114,11 +218,7 @@ const googleLogin = async (idToken) => {
   // Update last login
   await userService.updateLastLogin(user.id);
 
-  // Generate tokens
-  const accessToken = generateAccessToken(user);
-  const refreshToken = generateRefreshToken(user);
-
-  return { user, accessToken, refreshToken };
+  return { user };
 };
 
 /**
@@ -151,6 +251,9 @@ const refreshTokens = async (token) => {
 module.exports = {
   register,
   login,
+  adminLogin,
+  verifyOtp,
   googleLogin,
   refreshTokens,
 };
+
