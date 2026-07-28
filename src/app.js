@@ -2,9 +2,11 @@ const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const session = require('express-session');
+const pgSession = require('connect-pg-simple')(session);
 
 // Passport configuration (must be required AFTER dotenv is loaded in server.js)
 const passport = require('./config/passport');
+const { pool } = require('./config/db');
 
 // Route modules
 const authRoutes = require('./routes/auth.routes');
@@ -65,8 +67,19 @@ app.use(cookieParser());
 // The session is created when /auth/google is hit, carries state through
 // Google's redirect, and is IMMEDIATELY destroyed in the callback controller
 // once a JWT has been issued. No session data persists beyond the handshake.
+//
+// Backed by Postgres (not the default MemoryStore) because Cloud Run can run
+// multiple container instances concurrently — the request that starts the
+// OAuth handshake and the callback that completes it can land on different
+// instances, and MemoryStore doesn't share state between them, which would
+// intermittently break Google Sign-In under load.
 app.use(
   session({
+    store: new pgSession({
+      pool,
+      tableName: 'session',
+      createTableIfMissing: true,
+    }),
     secret: process.env.SESSION_SECRET || 'classmate_oauth_session_secret',
     resave: false,
     saveUninitialized: false,

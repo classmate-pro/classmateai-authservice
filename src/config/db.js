@@ -5,6 +5,11 @@ const pool = new Pool({
   ssl: {
     rejectUnauthorized: false, // Required for Neon PostgreSQL
   },
+  // Without this, a firewalled/unreachable DB host can leave a connection
+  // attempt hanging far longer than any reasonable startup check should wait
+  // (OS-level TCP timeouts run well past a minute) instead of failing fast
+  // with a clear error.
+  connectionTimeoutMillis: 10000,
 });
 
 // Handle pool errors

@@ -1,5 +1,10 @@
 const { generateAccessToken, generateRefreshToken } = require('../utils/jwt');
 
+// FRONTEND_URL may be a comma-separated list (for CORS) — a redirect target
+// can only point at one place, so use the first entry.
+const getFrontendUrl = () =>
+  (process.env.FRONTEND_URL || 'http://localhost:3000').split(',')[0].trim();
+
 /**
  * OAuth Callback Handler
  *
@@ -18,7 +23,7 @@ const handleCallback = (req, res) => {
 
     if (!user) {
       return res.redirect(
-        `${process.env.FRONTEND_URL || 'http://localhost:3000'}/login?error=auth_failed`
+        `${getFrontendUrl()}/login?error=auth_failed`
       );
     }
 
@@ -34,14 +39,14 @@ const handleCallback = (req, res) => {
       // Clear the session cookie so the browser doesn't keep it
       res.clearCookie('connect.sid');
 
-      const frontendURL = process.env.FRONTEND_URL || 'http://localhost:3000';
+      const frontendURL = getFrontendUrl();
       const redirectURL = `${frontendURL}?token=${encodeURIComponent(accessToken)}&refreshToken=${encodeURIComponent(refreshToken)}`;
 
       return res.redirect(redirectURL);
     });
   } catch (err) {
     console.error('[OAuth] handleCallback error:', err.message);
-    const frontendURL = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const frontendURL = getFrontendUrl();
     return res.redirect(`${frontendURL}/login?error=server_error`);
   }
 };
@@ -53,7 +58,7 @@ const handleCallback = (req, res) => {
  * or passport strategy throws an error).
  */
 const handleFailure = (req, res) => {
-  const frontendURL = process.env.FRONTEND_URL || 'http://localhost:3000';
+  const frontendURL = getFrontendUrl();
   return res.redirect(`${frontendURL}/login?error=google_auth_failed`);
 };
 

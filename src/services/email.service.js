@@ -1,5 +1,9 @@
 const nodemailer = require('nodemailer');
 
+// FRONTEND_URL may be a comma-separated list (for CORS) — a link in an email
+// can only point at one place, so use the first entry.
+const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').split(',')[0].trim();
+
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: parseInt(process.env.SMTP_PORT || '587', 10),
@@ -42,7 +46,7 @@ const sendWelcomeEmail = async (email, name) => {
           </ul>
         </div>
         <div style="text-align: center; margin-bottom: 25px;">
-          <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}" style="background-color: #10b981; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 15px; display: inline-block; transition: background-color 0.2s;">Get Started Now</a>
+          <a href="${frontendUrl}" style="background-color: #10b981; color: #ffffff; padding: 12px 30px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 15px; display: inline-block; transition: background-color 0.2s;">Get Started Now</a>
         </div>
         <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 25px 0;" />
         <div style="text-align: center; color: #9ca3af; font-size: 12px;">
