@@ -5,10 +5,15 @@ const userService = require('../services/user.service');
  * Helper utility to attach the HTTP-only refresh token cookie to response.
  */
 const setRefreshTokenCookie = (res, token) => {
+  const isProduction = process.env.NODE_ENV === 'production';
   res.cookie('refreshToken', token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax', // Relaxed same-site for potential cross-domain auth
+    secure: isProduction, // HTTPS only in production (Cloud Run terminates TLS)
+    // The frontend (classmateai.co.in) and this API live on different domains
+    // in production, so the cookie must be SameSite=None (requires Secure) to
+    // be sent on cross-site XHR at all — 'lax' is dropped from cross-site
+    // fetch/XHR by browsers regardless of method, which would break refresh.
+    sameSite: isProduction ? 'none' : 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days (matching JWT refresh token lifespan)
   });
 };
@@ -17,10 +22,11 @@ const setRefreshTokenCookie = (res, token) => {
  * Helper utility to clear the refresh token cookie on logout.
  */
 const clearRefreshTokenCookie = (res) => {
+  const isProduction = process.env.NODE_ENV === 'production';
   res.clearCookie('refreshToken', {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
   });
 };
 

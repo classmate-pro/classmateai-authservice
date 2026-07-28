@@ -14,13 +14,33 @@ const errorHandler = require('./middlewares/error.middleware');
 
 const app = express();
 
+// Cloud Run terminates TLS at a proxy in front of the container — trust its
+// X-Forwarded-* headers so req.secure / req.ip and secure cookies behave
+// correctly instead of assuming a direct, unproxied connection.
+app.set('trust proxy', 1);
+
 // ─── CORS ──────────────────────────────────────────────────────────────────────
-// Allow the frontend origin and pass cookies/credentials across origins
-const allowedOrigins = [
-  process.env.FRONTEND_URL || 'http://localhost:3000',
-  'http://localhost:3000',
-  'http://localhost:3001',
-];
+// Allow the frontend origin(s) and pass cookies/credentials across origins.
+// FRONTEND_URL (and optionally FRONTEND_URLS) may hold one or more
+// comma-separated origins, e.g. "https://classmateai.co.in,https://www.classmateai.co.in".
+// The production domain is always whitelisted so a missing/misconfigured env
+// var in Cloud Run can't silently turn into a CORS failure.
+const envOrigins = [process.env.FRONTEND_URL, process.env.FRONTEND_URLS]
+  .filter(Boolean)
+  .flatMap((value) => value.split(','))
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const productionOrigins = ['https://classmateai.co.in', 'https://www.classmateai.co.in'];
+const devOrigins = ['http://localhost:3000', 'http://localhost:3001'];
+
+const allowedOrigins = Array.from(
+  new Set([
+    ...envOrigins,
+    ...productionOrigins,
+    ...(process.env.NODE_ENV === 'production' ? [] : devOrigins),
+  ])
+);
 
 app.use(
   cors({
