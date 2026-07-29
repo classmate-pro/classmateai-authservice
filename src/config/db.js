@@ -1,19 +1,10 @@
 const { Pool } = require('pg');
 
-// Enable SSL when the connection string advertises it (Neon, Cloud SQL public IP)
-// or when DB_SSL=true is set explicitly. Skip SSL for Cloud SQL private IP
-// connections (unix socket or private VPC) where TLS is not required.
-const dbUrl = process.env.DATABASE_URL || '';
-const useSSL =
-  process.env.DB_SSL === 'true' ||
-  /sslmode=require/i.test(dbUrl) ||
-  /ssl=true/i.test(dbUrl);
-
 const pool = new Pool({
-  connectionString: dbUrl,
-  ...(useSSL
-    ? { ssl: { rejectUnauthorized: false } }
-    : {}),
+  connectionString: process.env.DATABASE_URL,
+  ssl: {
+    rejectUnauthorized: false, // Required for Neon PostgreSQL
+  },
   // Without this, a firewalled/unreachable DB host can leave a connection
   // attempt hanging far longer than any reasonable startup check should wait
   // (OS-level TCP timeouts run well past a minute) instead of failing fast

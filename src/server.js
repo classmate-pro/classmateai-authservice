@@ -3,7 +3,7 @@ const app = require('./app');
 const { pool, initializeDatabase } = require('./config/db');
 const userService = require('./services/user.service');
 
-const PORT = process.env.PORT || 8080;
+const PORT = process.env.PORT || 5000;
 
 // Bind the HTTP port immediately. Cloud Run (and most container platforms)
 // requires the container to start listening within a short startup window —
