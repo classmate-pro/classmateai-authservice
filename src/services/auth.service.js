@@ -218,7 +218,11 @@ const googleLogin = async (idToken) => {
   // Update last login
   await userService.updateLastLogin(user.id);
 
-  return { user };
+  // Generate tokens (same as manual login path)
+  const accessToken = generateAccessToken(user);
+  const refreshToken = generateRefreshToken(user);
+
+  return { user, accessToken, refreshToken };
 };
 
 /**
